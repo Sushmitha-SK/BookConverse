@@ -27,6 +27,8 @@ export function useVapi(book: IBook) {
     const callRef = useRef(0); // changes on every start/stop, so old callbacks are ignored
     const historyRef = useRef<Messages[]>([]);
     const durationRef = useRef(0);
+    const audioCtxRef = useRef<AudioContext | null>(null);
+    const sourceRef = useRef<AudioBufferSourceNode | null>(null);
 
     const maxDurationSeconds = (limits?.maxDurationPerSession || 15) * 60;
 
@@ -39,6 +41,8 @@ export function useVapi(book: IBook) {
         callRef.current++;
         recRef.current?.abort();
         window.speechSynthesis?.cancel();
+        sourceRef.current?.stop();
+        sourceRef.current = null;
         if (timerRef.current) clearInterval(timerRef.current);
         if (sessionIdRef.current) {
             endVoiceSession(sessionIdRef.current, durationRef.current).catch(console.error);
@@ -51,16 +55,40 @@ export function useVapi(book: IBook) {
 
     useEffect(() => stop, [stop]);
 
-    const speak = useCallback((text: string, call: number, next: () => void) => {
+    const speak = useCallback(async (text: string, call: number, next: () => void) => {
         if (call !== callRef.current) return;
-        setStatus('speaking');
-        addMessage('assistant', text);
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.onend = utterance.onerror = () => {
+        const done = () => {
             if (call === callRef.current) next();
         };
-        window.speechSynthesis.speak(utterance);
-    }, [addMessage]);
+        setStatus('thinking');
+        try {
+            const res = await fetch('/api/tts', {
+                method: 'POST',
+                body: JSON.stringify({ bookId: book._id, text }),
+            });
+            if (!res.ok) throw new Error(`TTS failed: ${res.status}`);
+            const ctx = audioCtxRef.current!;
+            const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+            if (call !== callRef.current) return;
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(ctx.destination);
+            source.onended = done;
+            sourceRef.current = source;
+            setStatus('speaking');
+            addMessage('assistant', text);
+            source.start();
+        } catch (err) {
+            // Fall back to the browser's voice, e.g. when the Gemini quota runs out
+            console.error(err);
+            if (call !== callRef.current) return;
+            setStatus('speaking');
+            addMessage('assistant', text);
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.onend = utterance.onerror = done;
+            window.speechSynthesis.speak(utterance);
+        }
+    }, [addMessage, book._id]);
 
     const listen = useCallback((call: number, silentRounds = 0) => {
         if (call !== callRef.current) return;
@@ -134,7 +162,9 @@ export function useVapi(book: IBook) {
         setLimitError(null);
         setIsBillingError(false);
         setStatus('connecting');
-        // Unlocks speech on browsers that require a user click
+        // Unlocks audio on browsers that require a user click
+        audioCtxRef.current ??= new AudioContext();
+        audioCtxRef.current.resume();
         window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
 
         try {

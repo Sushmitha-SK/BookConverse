@@ -9,14 +9,14 @@ export type PlanType = typeof PLANS[keyof typeof PLANS];
 export interface PlanLimits {
     maxBooks: number;
     maxSessionsPerMonth: number;
-    maxDurationPerSession: number; // in minutes
+    maxDurationPerSession: number; 
     hasSessionHistory: boolean;
 }
 
 export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
     [PLANS.FREE]: {
-        maxBooks: 1,
-        maxSessionsPerMonth: 5,
+        maxBooks: 5,
+        maxSessionsPerMonth: 100, 
         maxDurationPerSession: 5,
         hasSessionHistory: false,
     },
