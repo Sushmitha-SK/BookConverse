@@ -72,7 +72,7 @@ export const getVoice = (persona?: string) => {
   if (!persona) return voiceOptions[DEFAULT_VOICE];
 
   // Find by voice ID
-  const voiceEntry = Object.values(voiceOptions).find((v) => v.id === persona);
+  const voiceEntry = Object.values(voiceOptions).find((v) => v.geminiVoice === persona);
   if (voiceEntry) return voiceEntry;
 
   // Find by key
